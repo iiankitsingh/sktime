@@ -844,10 +844,15 @@ def test_default_evaluate_by_index_with_sample_weight():
 
     n = len(y_true)
     full = metric(y_true, y_pred, sample_weight=w)
+    w_sum = w.sum()
     expected = [
-        n * full
-        - (n - 1)
-        * metric(y_true.drop(i), y_pred.drop(i), sample_weight=np.delete(w, i))
+        full
+        + n
+        * (1.0 - w[i] / w_sum)
+        * (
+            full
+            - metric(y_true.drop(i), y_pred.drop(i), sample_weight=np.delete(w, i))
+        )
         for i in range(n)
     ]
 
