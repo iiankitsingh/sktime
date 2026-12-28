@@ -7,6 +7,7 @@ Classes named as ``*Error`` or ``*Loss`` return a value to minimize:
 the lower the better.
 """
 
+import numpy as np
 import pandas as pd
 from scipy.stats import gmean
 
@@ -160,7 +161,7 @@ class GeometricMeanAbsoluteError(BaseForecastingErrorMetricFunc):
 
         return self._handle_multioutput(gmae, self.multioutput)
 
-    def _evaluate_by_index(self, y_true, y_pred, **kwargs):
+    def _evaluate_by_index(self, y_true, y_pred, sample_weight=None, **kwargs):
         """Return the metric evaluated at each time point.
 
         private _evaluate_by_index containing core logic, called from evaluate_by_index
@@ -190,13 +191,45 @@ class GeometricMeanAbsoluteError(BaseForecastingErrorMetricFunc):
         multioutput = self.multioutput
 
         raw_values = (y_true - y_pred).abs()
-
         n = raw_values.shape[0]
-        gmae = gmean(raw_values, axis=0)
 
-        gmae_jackknife = (raw_values ** (-1 / n) * gmae) ** (1 + 1 / (n - 1))
-        pseudo_values = n * gmae - (n - 1) * gmae_jackknife
+        if sample_weight is None:
+            weights = np.ones(n, dtype=float)
+        else:
+            weights = np.asarray(sample_weight, dtype=float)
+        total_weight = weights.sum()
+        w_col = weights[:, None]
 
-        pseudo_values = self._get_weighted_df(pseudo_values, **kwargs)
+        gmae = pd.Series(
+            gmean(raw_values.values, axis=0, weights=w_col),
+            index=raw_values.columns,
+        )
+
+        if (raw_values.values == 0).any() or (weights == 0).any():
+            loo_rows = [
+                gmean(
+                    np.delete(raw_values.values, i, axis=0),
+                    axis=0,
+                    weights=np.delete(weights, i)[:, None],
+                )
+                for i in range(n)
+            ]
+            gmae_jackknife = pd.DataFrame(
+                loo_rows, index=raw_values.index, columns=raw_values.columns
+            )
+        else:
+            rem_w = total_weight - w_col
+            log_vals = np.log(raw_values.values)
+            weighted_log_sum = np.sum(w_col * log_vals, axis=0, keepdims=True)
+            gmae_jackknife = pd.DataFrame(
+                np.exp((weighted_log_sum - w_col * log_vals) / rem_w),
+                index=raw_values.index,
+                columns=raw_values.columns,
+            )
+
+        scale = pd.Series(
+            n * (1.0 - weights / total_weight), index=raw_values.index
+        )
+        pseudo_values = gmae + (gmae - gmae_jackknife).mul(scale, axis=0)
 
         return self._handle_multioutput(pseudo_values, multioutput)
