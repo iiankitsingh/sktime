@@ -653,6 +653,13 @@ class BaseForecastingErrorMetric(BaseMetric):
             out_series = pd.Series(index=y_true.index, dtype="float64")
         try:
             x_bar = self.evaluate(y_true, y_pred, **kwargs)
+            sample_weight = kwargs.get("sample_weight")
+            if sample_weight is not None:
+                weights = np.asarray(sample_weight, dtype=float)
+                total_weight = weights.sum()
+            else:
+                weights = None
+                total_weight = None
             for i in range(n):
                 idx = y_true.index[i]
                 kwargs_i = kwargs.copy()
@@ -662,11 +669,16 @@ class BaseForecastingErrorMetric(BaseMetric):
                 for key in ("sample_weight", "horizon_weight"):
                     if kwargs.get(key) is not None:
                         kwargs_i[key] = np.delete(np.asarray(kwargs[key]), i)
-                pseudovalue = n * x_bar - (n - 1) * self.evaluate(
+                x_loo = self.evaluate(
                     y_true.drop(idx),
                     y_pred.drop(idx),
                     **kwargs_i,
                 )
+                if weights is not None and total_weight > 0:
+                    scale = n * (1.0 - weights[i] / total_weight)
+                else:
+                    scale = n - 1
+                pseudovalue = x_bar + scale * (x_bar - x_loo)
                 out_series.loc[idx] = pseudovalue
             return out_series
         except RecursionError as e:
