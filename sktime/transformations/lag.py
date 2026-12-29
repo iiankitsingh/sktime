@@ -257,7 +257,7 @@ class Lag(BaseTransformer):
                 X_orig_idx_shifted = X_orig_idx.shift(periods=lag, freq=freq)
                 if isinstance(lag, int) and freq is None:
                     freq = "infer"
-                Xt = X.copy().shift(periods=lag, freq=freq)
+                Xt = X.shift(periods=lag, freq=freq)
             # sub-set to original plus shifted, if "extend"
             # this is necessary, because we added indices from _X above
             if index_out == "extend":
